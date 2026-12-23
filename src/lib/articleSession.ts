@@ -45,7 +45,7 @@ function replaceAt(cells: Cell[], i: number, cell: Cell): Cell[] {
 }
 
 /** 從 from 起（含）找下一個可輸入 cell 的 index；找不到回傳 cells.length */
-function nextTypable(cells: Cell[], from: number): number {
+export function nextTypable(cells: Cell[], from: number): number {
   let i = from
   while (i < cells.length && !cells[i].typable) i++
   return i

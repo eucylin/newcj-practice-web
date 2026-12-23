@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ArticlePracticeRunner } from '@/components/ArticlePracticeRunner'
@@ -12,11 +12,6 @@ const dict = dictData as Record<string, string[]>
 const CH_A = '我'
 const CH_B = '好'
 const WRONG = 'zzzzz'
-
-beforeAll(() => {
-  // jsdom 沒有 scrollIntoView
-  Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
-})
 
 function codeOf(ch: string): string {
   const code = dict[ch][0]

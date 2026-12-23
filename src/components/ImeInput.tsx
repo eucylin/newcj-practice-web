@@ -1,30 +1,54 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { cn } from '@/lib/utils'
+import { useEffect, useRef, type CSSProperties, type RefObject } from 'react'
+
+export interface Composition {
+  /** 組字中、還沒送出的內容 */
+  text: string
+  /** 游標在第幾個字之前 */
+  caret: number
+}
+
+export const NO_COMPOSITION: Composition = { text: '', caret: 0 }
 
 interface Props {
-  inputRef: RefObject<HTMLInputElement>
-  /** 輸入框左上角相對於字格容器的位置 */
-  left: number
-  top: number
+  inputRef: RefObject<HTMLTextAreaElement>
+  /** 位置與字距；決定選字視窗出現在哪裡 */
+  style: CSSProperties
   /** 開始按鍵或組字 */
   onStart: () => void
+  /** 組字內容或游標有變動 */
+  onCompose: (composition: Composition) => void
   /** 輸入法送出文字（可能一次多個字） */
   onCommit: (text: string) => void
   /** 沒有組字內容時按下倒退鍵 */
   onBackspace: () => void
+  onFocusChange: (focused: boolean) => void
 }
 
 /** 輸入法處理中的按鍵，瀏覽器一律回報這個 keyCode */
 const IME_KEY_CODE = 229
 
+function readComposition(el: HTMLTextAreaElement): Composition {
+  return {
+    text: el.value,
+    caret: Array.from(el.value.slice(0, el.selectionStart)).length,
+  }
+}
+
 /**
- * 接收使用者自己輸入法的輸入框，疊在當前字下方，讓組字內容與選字視窗跟著游標。
+ * 接收使用者自己輸入法的隱形輸入框，組字內容由外層顯示。
  *
  * 送出的文字延到下一個 task 才往外傳：組字到一半切走焦點時，瀏覽器會先把未選完的
  * 內容當成送出（compositionend），緊接著才 blur，延後處理才來得及捨棄。
  */
-export function ImeInput({ inputRef, left, top, onStart, onCommit, onBackspace }: Props) {
-  const [length, setLength] = useState(0)
+export function ImeInput({
+  inputRef,
+  style,
+  onStart,
+  onCompose,
+  onCommit,
+  onBackspace,
+  onFocusChange,
+}: Props) {
   const composing = useRef(false)
   const pending = useRef('')
   const timer = useRef<ReturnType<typeof setTimeout>>()
@@ -35,45 +59,36 @@ export function ImeInput({ inputRef, left, top, onStart, onCommit, onBackspace }
   }
   useEffect(() => discardPending, [])
 
-  function takeValue(el: HTMLInputElement) {
-    const text = el.value
+  function takeValue(el: HTMLTextAreaElement) {
+    pending.current += el.value
     el.value = ''
-    setLength(0)
-    if (!text) return
-    pending.current += text
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       const committed = pending.current
       pending.current = ''
-      onCommit(committed)
+      if (committed) onCommit(committed)
+      // 和送出同時更新，字才不會閃一下；此時可能已經開始下一段組字
+      onCompose(composing.current ? readComposition(el) : NO_COMPOSITION)
     }, 0)
   }
 
-  const width = `${Math.max(4, length + 1)}em`
-
   return (
-    <input
+    <textarea
       ref={inputRef}
-      type="text"
       aria-label="文章輸入"
       autoComplete="off"
       autoCorrect="off"
       autoCapitalize="off"
       spellCheck={false}
-      data-free-typing
-      className={cn(
-        'absolute z-10 h-5 max-w-full rounded-sm bg-transparent p-0 text-center text-sm leading-5 text-foreground caret-vermilion outline-none',
-        // 組字內容比字格寬時會蓋到後面的字，墊底色加框才讀得清楚
-        length > 4 && 'bg-card ring-1 ring-vermilion',
-      )}
-      style={{
-        top,
-        left: `min(${left}px, calc(100% - ${width}))`,
-        width,
-      }}
+      className="pointer-events-none absolute resize-none overflow-hidden break-all border-0 p-0 opacity-0 outline-none"
+      style={{ lineBreak: 'anywhere', ...style }}
       onKeyDown={e => {
         const handledByIme = composing.current || e.keyCode === IME_KEY_CODE
         if (e.ctrlKey || e.metaKey || e.altKey) return
+        if (e.key === 'Enter' && !handledByIme) {
+          e.preventDefault()
+          return
+        }
         if (handledByIme || e.key.length === 1) onStart()
         if (e.key === 'Backspace' && !handledByIme) onBackspace()
       }}
@@ -82,18 +97,23 @@ export function ImeInput({ inputRef, left, top, onStart, onCommit, onBackspace }
         onStart()
       }}
       onInput={e => {
-        if (composing.current) setLength(Array.from(e.currentTarget.value).length)
+        if (composing.current) onCompose(readComposition(e.currentTarget))
         else takeValue(e.currentTarget)
+      }}
+      onSelect={e => {
+        if (composing.current) onCompose(readComposition(e.currentTarget))
       }}
       onCompositionEnd={e => {
         composing.current = false
         takeValue(e.currentTarget)
       }}
+      onFocus={() => onFocusChange(true)}
       onBlur={e => {
         composing.current = false
         e.currentTarget.value = ''
-        setLength(0)
         discardPending()
+        onCompose(NO_COMPOSITION)
+        onFocusChange(false)
       }}
       onPaste={e => e.preventDefault()}
       onDrop={e => e.preventDefault()}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -6,26 +6,23 @@ import App from '@/App'
 import { ArticlePracticeRunner } from '@/components/ArticlePracticeRunner'
 import { loadAllCharStats, loadSessions, loadSettings } from '@/lib/storage'
 
-beforeAll(() => {
-  // jsdom 沒有 scrollIntoView
-  Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
-})
-
 beforeEach(() => localStorage.clear())
 
 function renderRunner(text: string) {
   render(<ArticlePracticeRunner text={text} mode="ime" onFinish={() => {}} />)
-  return screen.getByLabelText<HTMLInputElement>('文章輸入')
+  return screen.getByLabelText<HTMLTextAreaElement>('文章輸入')
 }
 
 const status = (i: number) => screen.getByTestId(`cell-${i}`).dataset.status
+/** 原字下方顯示的字（組字中或已送出） */
+const typed = (i: number) => screen.getByTestId(`typed-${i}`).textContent
 const isCurrent = (i: number) => screen.getByTestId(`cell-${i}`).dataset.current === 'true'
 
 /** 等輸入框延後處理的送出內容跑完 */
 const settle = () => act(() => new Promise(r => setTimeout(r, 10)))
 
 /** 模擬輸入法組字：依序更新組字內容，最後以 committed 送出 */
-function compose(input: HTMLInputElement, steps: string[], committed: string) {
+function compose(input: HTMLTextAreaElement, steps: string[], committed: string) {
   fireEvent.compositionStart(input)
   for (const step of steps) fireEvent.input(input, { target: { value: step } })
   fireEvent.input(input, { target: { value: committed } })
@@ -89,6 +86,59 @@ describe('ArticlePracticeRunner（自己的輸入法）', () => {
     expect(isCurrent(0)).toBe(true)
     expect(screen.getByText('已輸入 0 / 2 字')).toBeInTheDocument()
     expect(input.value).toBe('')
+    expect([0, 1].map(typed)).toEqual(['', ''])
+  })
+
+  it('組字內容逐字顯示在對應的原字下方，送出後留在原位', async () => {
+    const input = renderRunner('天氣，好')
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '天器，' } })
+    expect([0, 1, 2, 3].map(typed)).toEqual(['天', '器', '，', ''])
+    expect([0, 1, 2].map(status)).toEqual(['pending', 'pending', 'pending'])
+
+    fireEvent.compositionEnd(input, { data: '天器，' })
+    // 送出處理前也不能閃一下消失
+    expect([0, 1, 2].map(typed)).toEqual(['天', '器', '，'])
+    await waitFor(() => expect(isCurrent(3)).toBe(true))
+    expect([0, 1, 2, 3].map(typed)).toEqual(['天', '器', '，', ''])
+    expect([0, 1, 2].map(status)).toEqual(['done', 'wrong', 'done'])
+  })
+
+  it('組字內容跳過空白與換行，對齊下一個要打的字', () => {
+    const input = renderRunner('你 好\n嗎')
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '你好嗎' } })
+    expect([typed(0), typed(2), typed(4)]).toEqual(['你', '好', '嗎'])
+  })
+
+  it('組字內容比剩下的文章長時，多出來的接在文末，不會看不到', () => {
+    const input = renderRunner('好')
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: 'ㄏㄠˇ' } })
+    expect([0, 1, 2].map(typed)).toEqual(['ㄏ', 'ㄠ', 'ˇ'])
+  })
+
+  it('游標跟著輸入法移動', () => {
+    const input = renderRunner('天氣好')
+    const caretAt = () => screen.getByTestId('ime-caret').parentElement?.dataset.testid
+    expect(caretAt()).toBe('typed-0')
+
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '天氣' } })
+    expect(caretAt()).toBe('typed-2')
+
+    input.setSelectionRange(1, 1)
+    fireEvent.select(input)
+    expect(caretAt()).toBe('typed-1')
+  })
+
+  it('組字送出後馬上開始下一段組字，新的內容不會被清掉', async () => {
+    const input = renderRunner('你好嗎')
+    compose(input, [], '你')
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '好' } })
+    await waitFor(() => expect(isCurrent(1)).toBe(true))
+    expect([0, 1, 2].map(typed)).toEqual(['你', '好', ''])
   })
 
   it('打錯標紅並顯示實際打的字，仍前進到下一字', async () => {

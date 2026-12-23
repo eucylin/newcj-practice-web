@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { ImeInput } from '@/components/ImeInput'
+import { ImeArticle } from '@/components/ImeArticle'
 import {
   initImeSession,
   initSession,
@@ -14,6 +14,7 @@ import { shortestCode } from '@/lib/codingJudge'
 import { recordCharAttempt, appendSession, type ArticleInputMode } from '@/lib/storage'
 import { calcCPM, calcAccuracy, formatAccuracy, formatElapsed } from '@/lib/stats'
 import { codeToRadicalString, isRadicalKey } from '@/lib/codeMap'
+import { keepInView } from '@/lib/keepInView'
 import { cn } from '@/lib/utils'
 import dictData from '@/data/newcj.json'
 
@@ -35,7 +36,6 @@ export function ArticlePracticeRunner({ text, mode = 'code', onFinish }: Props) 
   const [endTs, setEndTs] = useState<number | null>(null)
   const [tick, setTick] = useState(0)
   const [focused, setFocused] = useState(false)
-  const [imePos, setImePos] = useState({ left: 0, top: 0 })
   const inputRef = useRef<HTMLInputElement>(null)
   const currentCellRef = useRef<HTMLDivElement>(null)
   const savedRef = useRef(false)
@@ -66,24 +66,9 @@ export function ArticlePracticeRunner({ text, mode = 'code', onFinish }: Props) 
 
   // 當前字自動捲入視野
   useEffect(() => {
-    currentCellRef.current?.scrollIntoView({ block: 'nearest' })
+    // 避開上方導覽列與底部統計列，並露出下一列
+    if (currentCellRef.current) keepInView(currentCellRef.current, { top: 80, bottom: 128 })
   }, [session.idx])
-
-  // 自己的輸入法：輸入框疊在當前字的編碼列上，讓選字視窗跟著游標
-  useLayoutEffect(() => {
-    if (mode !== 'ime') return
-    function place() {
-      const cell = currentCellRef.current
-      if (!cell) return
-      setImePos({
-        left: cell.offsetLeft,
-        top: cell.offsetTop + cell.offsetHeight - CODE_ROW_HEIGHT,
-      })
-    }
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [mode, session.idx])
 
   // 自己的輸入法：打完最後一字即結束計時
   useEffect(() => {
@@ -221,51 +206,51 @@ export function ArticlePracticeRunner({ text, mode = 'code', onFinish }: Props) 
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-8 py-8 space-y-4">
-      {/* 網站轉碼：隱形輸入框，吃所有鍵盤輸入 */}
-      {mode === 'code' && (
-        <input
-          ref={inputRef}
-          type="text"
-          value={input}
-          onChange={() => {}}
-          onKeyDown={handleKeyDown}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          className="absolute opacity-0 w-1 h-1 pointer-events-none"
-          aria-label="字根輸入"
+      {mode === 'ime' ? (
+        <ImeArticle
+          cells={session.cells}
+          idx={session.idx}
+          onStart={startTimer}
+          onCommit={handleImeCommit}
+          onBackspace={() => setSession(stepBack)}
         />
-      )}
+      ) : (
+        <>
+          {/* 隱形輸入框：吃所有鍵盤輸入 */}
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={() => {}}
+            onKeyDown={handleKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            className="absolute opacity-0 w-1 h-1 pointer-events-none"
+            aria-label="字根輸入"
+          />
 
-      {/* 文章字格 */}
-      <div
-        onClick={() => inputRef.current?.focus()}
-        className="paper-card p-6 sm:p-8 select-none cursor-text"
-      >
-        <div className="relative flex flex-wrap gap-x-1 gap-y-4">
-          {session.cells.map((cell, i) => (
-            <CharCell
-              key={i}
-              index={i}
-              cell={cell}
-              isCurrent={i === session.idx}
-              inputCode={input}
-              wrongCode={wrongInput}
-              focused={focused}
-              cellRef={i === session.idx ? currentCellRef : undefined}
-            />
-          ))}
-          {mode === 'ime' && (
-            <ImeInput
-              inputRef={inputRef}
-              left={imePos.left}
-              top={imePos.top}
-              onStart={startTimer}
-              onCommit={handleImeCommit}
-              onBackspace={() => setSession(stepBack)}
-            />
-          )}
-        </div>
-      </div>
+          {/* 文章字格 */}
+          <div
+            onClick={() => inputRef.current?.focus()}
+            className="paper-card p-6 sm:p-8 select-none cursor-text"
+          >
+            <div className="flex flex-wrap gap-x-1 gap-y-4">
+              {session.cells.map((cell, i) => (
+                <CharCell
+                  key={i}
+                  index={i}
+                  cell={cell}
+                  isCurrent={i === session.idx}
+                  inputCode={input}
+                  wrongCode={wrongInput}
+                  focused={focused}
+                  cellRef={i === session.idx ? currentCellRef : undefined}
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* 即時統計列 */}
       <div className="sticky bottom-0 paper-card px-4 py-2.5 font-mono text-xs text-muted-foreground flex flex-wrap items-baseline gap-x-5 gap-y-1">
@@ -283,9 +268,6 @@ export function ArticlePracticeRunner({ text, mode = 'code', onFinish }: Props) 
     </div>
   )
 }
-
-/** 編碼列高度（CharCell 的 h-4） */
-const CODE_ROW_HEIGHT = 16
 
 interface CharCellProps {
   index: number
@@ -307,9 +289,6 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
   } else if (cell.status === 'skipped') {
     codeText = codeToRadicalString(cell.code)
     codeCls = 'text-destructive font-semibold'
-  } else if (cell.status === 'wrong') {
-    codeText = cell.typed ?? ''
-    codeCls = 'text-destructive text-[13px]'
   } else if (isCurrent) {
     if (inputCode) {
       codeText = codeToRadicalString(inputCode)
@@ -321,11 +300,11 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
   }
 
   const charCls =
-    cell.status === 'wrong'
-      ? 'text-destructive'
-      : cell.status !== 'pending'
-        ? 'text-muted-foreground/50'
-        : isCurrent || cell.typable
+    cell.status !== 'pending'
+      ? 'text-muted-foreground/50'
+      : isCurrent
+        ? 'text-foreground'
+        : cell.typable
           ? 'text-foreground'
           : 'text-muted-foreground/70'
 
@@ -336,8 +315,7 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
       data-status={cell.status}
       {...(isCurrent ? { 'data-current': 'true' } : {})}
       className={cn(
-        // 捲動時避開上方導覽列與底部統計列，並露出下一列
-        'flex w-14 scroll-mt-20 scroll-mb-32 flex-col items-center rounded-md pt-1',
+        'flex w-14 flex-col items-center rounded-md pt-1',
         isCurrent && 'bg-vermilion/15 ring-1 ring-vermilion',
       )}
     >
