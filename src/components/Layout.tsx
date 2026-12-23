@@ -44,7 +44,8 @@ export default function Layout() {
     function onKey(e: KeyboardEvent) {
       if (e.key !== '?') return
       const target = e.target as HTMLElement | null
-      if (target?.tagName === 'TEXTAREA') return
+      // 可以自由打字的欄位裡，問號是要輸入的內容
+      if (target?.closest('textarea, [data-free-typing]')) return
       e.preventDefault()
       setRadicalsOpen(true)
     }

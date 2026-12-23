@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { shortestCode } from '@/lib/codingJudge'
 import { formatElapsed } from '@/lib/stats'
-import { initSession, submitCode } from '@/lib/articleSession'
+import {
+  initImeSession,
+  initSession,
+  stepBack,
+  submitCode,
+  submitText,
+} from '@/lib/articleSession'
 
 // 測試用迷你字典
 const dict: Record<string, string[]> = {
@@ -148,5 +154,75 @@ describe('submitCode', () => {
     const { state: s3 } = submitCode(s2, 'x', dict)
     expect(s3.strikes).toBe(1)
     expect(s3.idx).toBe(1)
+  })
+})
+
+describe('自己的輸入法：initImeSession', () => {
+  it('標點、數字、英文都要輸入，空白與換行自動略過', () => {
+    const s = initImeSession('\n我，2 A\n')
+    expect(s.cells.map(c => c.typable)).toEqual([false, true, true, true, false, true, false])
+    expect(s.idx).toBe(1)
+  })
+})
+
+describe('自己的輸入法：submitText', () => {
+  it('一次送出整個詞，逐字比對並前進，標點列入字數', () => {
+    const s = submitText(initImeSession('你好，我'), '你好，')
+    expect(s.cells.map(c => c.status)).toEqual(['done', 'done', 'done', 'pending'])
+    expect(s.idx).toBe(3)
+    expect(s.typedCount).toBe(3)
+    expect(s.totalAttempts).toBe(3)
+    expect(s.totalErrors).toBe(0)
+  })
+
+  it('打錯：標 wrong、記下實際打的字、計入錯誤，仍前進到下一字', () => {
+    const s = submitText(initImeSession('天氣好'), '天器好')
+    expect(s.cells[1].status).toBe('wrong')
+    expect(s.cells[1].typed).toBe('器')
+    expect(s.cells[2].status).toBe('done')
+    expect(s.idx).toBe(3)
+    expect(s.typedCount).toBe(3)
+    expect(s.totalAttempts).toBe(3)
+    expect(s.totalErrors).toBe(1)
+    expect(s.errorChars).toEqual(['氣'])
+  })
+
+  it('標點打錯也算錯誤，全形與半形視為不同', () => {
+    const s = submitText(initImeSession('，'), ',')
+    expect(s.cells[0].status).toBe('wrong')
+    expect(s.errorChars).toEqual(['，'])
+  })
+
+  it('略過文章中的換行，也忽略打進來的空白', () => {
+    const s = submitText(initImeSession('我\n你'), '我 　你')
+    expect(s.idx).toBe(3)
+    expect(s.totalAttempts).toBe(2)
+    expect(s.totalErrors).toBe(0)
+  })
+
+  it('超過文章結尾的字不計', () => {
+    const s = submitText(initImeSession('我'), '我你好')
+    expect(s.idx).toBe(1)
+    expect(s.totalAttempts).toBe(1)
+  })
+})
+
+describe('自己的輸入法：stepBack', () => {
+  it('回到上一個字重打，先前的錯誤仍計入', () => {
+    const s1 = submitText(initImeSession('我\n你'), '他')
+    expect(s1.idx).toBe(2)
+    const s2 = stepBack(s1)
+    expect(s2.idx).toBe(0)
+    expect(s2.cells[0]).toMatchObject({ status: 'pending', typed: undefined })
+    expect(s2.typedCount).toBe(0)
+    const s3 = submitText(s2, '我')
+    expect(s3.cells[0].status).toBe('done')
+    expect(s3.totalAttempts).toBe(2)
+    expect(s3.totalErrors).toBe(1)
+  })
+
+  it('已經在第一個字時不變', () => {
+    const s = initImeSession('\n我')
+    expect(stepBack(s)).toBe(s)
   })
 })

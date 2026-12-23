@@ -7,6 +7,7 @@ import {
   appendSession,
   loadSessions,
   DEFAULT_SETTINGS,
+  type Settings,
 } from './storage'
 
 beforeEach(() => localStorage.clear())
@@ -17,8 +18,20 @@ describe('storage.settings', () => {
   })
 
   it('saveSettings + loadSettings: 來回一致', () => {
-    saveSettings({ theme: 'dark', defaultLevels: ['intermediate', 'advanced'] })
-    expect(loadSettings()).toEqual({ theme: 'dark', defaultLevels: ['intermediate', 'advanced'] })
+    const settings: Settings = {
+      theme: 'dark',
+      defaultLevels: ['intermediate', 'advanced'],
+      articleInputMode: 'ime',
+    }
+    saveSettings(settings)
+    expect(loadSettings()).toEqual(settings)
+  })
+
+  it('loadSettings: 沒有或非法的 articleInputMode 回傳預設的網站轉碼', () => {
+    localStorage.setItem('newcj.settings', JSON.stringify({ theme: 'light' }))
+    expect(loadSettings().articleInputMode).toBe('code')
+    localStorage.setItem('newcj.settings', JSON.stringify({ articleInputMode: 'bogus' }))
+    expect(loadSettings().articleInputMode).toBe('code')
   })
 
   it('loadSettings: 舊版單選 defaultLevel 遷移為陣列', () => {

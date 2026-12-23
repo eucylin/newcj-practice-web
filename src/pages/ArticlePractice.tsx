@@ -2,6 +2,20 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ArticlePracticeRunner } from '@/components/ArticlePracticeRunner'
 import { ARTICLES } from '@/data/articles'
+import { loadSettings, saveSettings, type ArticleInputMode } from '@/lib/storage'
+
+const INPUT_MODES: { value: ArticleInputMode; label: string; desc: string }[] = [
+  {
+    value: 'code',
+    label: '網站轉碼',
+    desc: '鍵盤切到英文直接打字根，每個字按空白送出，標點自動略過。',
+  },
+  {
+    value: 'ime',
+    label: '自己的輸入法',
+    desc: '用你電腦上的輸入法打字，標點也要打，打錯會標紅並繼續下一字。',
+  },
+]
 
 const categoryColor: Record<string, string> = {
   潮文: 'text-amber-600 dark:text-amber-400',
@@ -15,9 +29,15 @@ const categoryColor: Record<string, string> = {
 export default function ArticlePractice() {
   const [text, setText] = useState<string | null>(null)
   const [pasted, setPasted] = useState('')
+  const [mode, setMode] = useState<ArticleInputMode>(() => loadSettings().articleInputMode)
+
+  function changeMode(next: ArticleInputMode) {
+    setMode(next)
+    saveSettings({ ...loadSettings(), articleInputMode: next })
+  }
 
   if (text) {
-    return <ArticlePracticeRunner text={text} onFinish={() => setText(null)} />
+    return <ArticlePracticeRunner text={text} mode={mode} onFinish={() => setText(null)} />
   }
 
   return (
@@ -31,10 +51,39 @@ export default function ArticlePractice() {
           挑一篇<span className="text-vermilion">文章</span>來練手
         </h1>
         <p className="text-muted-foreground leading-relaxed max-w-2xl">
-          每個 CJK 字符空白送出即可，答對自動跳到下一字、計算每分鐘字數（CPM）與正確率。
+          選好輸入方式再挑一篇文章，完成後會算出每分鐘字數（CPM）與正確率。
         </p>
         <div className="brush-rule w-24" />
       </header>
+
+      <fieldset>
+        <legend className="font-serif text-xl font-semibold mb-4">輸入方式</legend>
+        <div className="grid grid-cols-2 gap-4">
+          {INPUT_MODES.map(({ value, label, desc }) => (
+            <label
+              key={value}
+              className="paper-card group flex items-start gap-4 p-5 cursor-pointer transition-all hover:border-foreground/40 has-[:checked]:border-vermilion has-[:checked]:ring-2 has-[:checked]:ring-vermilion/20 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+            >
+              <input
+                type="radio"
+                name="article-input-mode"
+                value={value}
+                checked={mode === value}
+                onChange={() => changeMode(value)}
+                className="mt-1.5 h-4 w-4 flex-shrink-0 cursor-pointer accent-[hsl(var(--vermilion))] outline-none"
+              />
+              <span>
+                <span className="block font-serif text-lg font-semibold group-has-[:checked]:text-vermilion">
+                  {label}
+                </span>
+                <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+                  {desc}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <section>
         <h2 className="font-serif text-xl font-semibold mb-4 flex items-baseline gap-3">

@@ -1,11 +1,15 @@
 export type Theme = 'light' | 'dark'
 export type Level = 'beginner' | 'intermediate' | 'advanced'
 
+/** 文章練習輸入方式：code＝網站把按鍵轉成大新字根；ime＝使用者自己的輸入法 */
+export type ArticleInputMode = 'code' | 'ime'
+
 export const ALL_LEVELS: Level[] = ['beginner', 'intermediate', 'advanced']
 
 export interface Settings {
   theme: Theme
   defaultLevels: Level[]
+  articleInputMode: ArticleInputMode
 }
 
 export interface CharStat {
@@ -28,7 +32,11 @@ const KEY_CHAR_STATS = 'newcj.charStats'
 const KEY_SESSIONS = 'newcj.sessions'
 const SESSIONS_MAX = 50
 
-export const DEFAULT_SETTINGS: Settings = { theme: 'light', defaultLevels: ['beginner'] }
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'light',
+  defaultLevels: ['beginner'],
+  articleInputMode: 'code',
+}
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -49,7 +57,8 @@ export function loadSettings(): Settings {
       ? [...ALL_LEVELS]
       : ALL_LEVELS.filter(l => l === stored.defaultLevel)
   if (defaultLevels.length === 0) defaultLevels = [...DEFAULT_SETTINGS.defaultLevels]
-  return { theme, defaultLevels }
+  const articleInputMode: ArticleInputMode = stored.articleInputMode === 'ime' ? 'ime' : 'code'
+  return { theme, defaultLevels, articleInputMode }
 }
 
 export function isThemeStored(): boolean {

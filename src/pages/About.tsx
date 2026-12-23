@@ -13,9 +13,6 @@ export default function About() {
         <h1 className="font-serif font-black text-5xl tracking-tight leading-tight">
           關於<span className="text-vermilion">本站</span>
         </h1>
-        <p className="text-muted-foreground leading-relaxed max-w-2xl">
-          這是一個用來練習大新倉頡輸入法的非官方靜態網站，所有練習紀錄都儲存在你的瀏覽器本機，不會上傳到任何伺服器。
-        </p>
         <div className="brush-rule w-24" />
       </header>
 

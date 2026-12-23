@@ -2,6 +2,10 @@ import { Link } from 'react-router-dom'
 import { useMemo } from 'react'
 import { loadSessions } from '@/lib/storage'
 import { useOpenRadicals } from '@/components/RadicalsSheet'
+import { ARTICLES } from '@/data/articles'
+import { CHANGELOG } from '@/data/changelog'
+
+const RECENT_CHANGELOG = CHANGELOG.slice(0, 5)
 
 interface TileProps {
   to?: string
@@ -59,7 +63,7 @@ export default function Home() {
       <header className="space-y-6">
         <div className="flex items-center gap-3 text-xs tracking-[0.4em] text-muted-foreground uppercase">
           <span className="w-12 h-px bg-vermilion" />
-          DA XIN CANGJIE · 大新倉頡
+          大新倉頡
         </div>
         <h1 className="font-serif font-black text-7xl tracking-tight leading-none">
           學習大新，
@@ -67,7 +71,7 @@ export default function Home() {
           <span className="text-vermilion">沒那麼難。</span>
         </h1>
         <p className="font-sans text-lg text-muted-foreground max-w-xl leading-relaxed">
-          以教育部 4808 常用字與七篇日常文章為料，從拆碼到 CPM。
+          以教育部常用字與日常文章提供練習大新倉頡的環境。{' '}
           按下 <kbd className="font-mono text-xs px-2 py-1 rounded border border-border bg-card mx-0.5">?</kbd> 隨時呼叫字根表速查。
         </p>
         <div className="brush-rule w-32" />
@@ -87,7 +91,7 @@ export default function Home() {
           index={1}
           numeral="二"
           title="文章練習"
-          desc="七篇 100–440 字現代題材，或貼上自己的文章計時練習。"
+          desc={`內建 ${ARTICLES.length} 篇文章，或貼上自己的文章計時練習。`}
           accent="ink"
         />
         <Tile
@@ -110,6 +114,29 @@ export default function Home() {
           }
           accent="ink"
         />
+      </section>
+
+      <section aria-labelledby="changelog-heading" className="space-y-5">
+        <h2 id="changelog-heading" className="font-serif text-xl font-semibold">
+          更新紀錄
+        </h2>
+        <ol className="paper-card divide-y divide-border px-7">
+          {RECENT_CHANGELOG.map(({ date, changes }) => (
+            <li key={date} className="flex gap-8 py-4">
+              <time
+                dateTime={date}
+                className="w-24 flex-shrink-0 font-mono text-xs leading-6 text-muted-foreground"
+              >
+                {date}
+              </time>
+              <ul className="space-y-1 text-sm leading-6">
+                {changes.map(change => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <footer className="pt-4 border-t border-border">

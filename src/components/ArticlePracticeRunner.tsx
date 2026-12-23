@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { ImeInput } from '@/components/ImeInput'
 import {
+  initImeSession,
   initSession,
+  stepBack,
   submitCode,
+  submitText,
   type ArticleSessionState,
   type Cell,
 } from '@/lib/articleSession'
 import { shortestCode } from '@/lib/codingJudge'
-import { recordCharAttempt, appendSession } from '@/lib/storage'
-import { calcCPM, calcAccuracy, formatElapsed } from '@/lib/stats'
+import { recordCharAttempt, appendSession, type ArticleInputMode } from '@/lib/storage'
+import { calcCPM, calcAccuracy, formatAccuracy, formatElapsed } from '@/lib/stats'
 import { codeToRadicalString, isRadicalKey } from '@/lib/codeMap'
 import { cn } from '@/lib/utils'
 import dictData from '@/data/newcj.json'
@@ -17,12 +21,13 @@ const dict = dictData as Record<string, string[]>
 
 interface Props {
   text: string
+  mode?: ArticleInputMode
   onFinish: () => void
 }
 
-export function ArticlePracticeRunner({ text, onFinish }: Props) {
+export function ArticlePracticeRunner({ text, mode = 'code', onFinish }: Props) {
   const [session, setSession] = useState<ArticleSessionState>(() =>
-    initSession(text, dict),
+    mode === 'ime' ? initImeSession(text) : initSession(text, dict),
   )
   const [input, setInput] = useState('')
   const [wrongInput, setWrongInput] = useState('')
@@ -30,6 +35,7 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
   const [endTs, setEndTs] = useState<number | null>(null)
   const [tick, setTick] = useState(0)
   const [focused, setFocused] = useState(false)
+  const [imePos, setImePos] = useState({ left: 0, top: 0 })
   const inputRef = useRef<HTMLInputElement>(null)
   const currentCellRef = useRef<HTMLDivElement>(null)
   const savedRef = useRef(false)
@@ -63,6 +69,27 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
     currentCellRef.current?.scrollIntoView({ block: 'nearest' })
   }, [session.idx])
 
+  // 自己的輸入法：輸入框疊在當前字的編碼列上，讓選字視窗跟著游標
+  useLayoutEffect(() => {
+    if (mode !== 'ime') return
+    function place() {
+      const cell = currentCellRef.current
+      if (!cell) return
+      setImePos({
+        left: cell.offsetLeft,
+        top: cell.offsetTop + cell.offsetHeight - CODE_ROW_HEIGHT,
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [mode, session.idx])
+
+  // 自己的輸入法：打完最後一字即結束計時
+  useEffect(() => {
+    if (mode === 'ime' && finished && startTs !== null) setEndTs(ts => ts ?? Date.now())
+  }, [mode, finished, startTs])
+
   // 完成後記錄 session
   useEffect(() => {
     if (endTs === null || startTs === null || savedRef.current) return
@@ -92,6 +119,16 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
     if (state.idx >= state.cells.length) setEndTs(Date.now())
   }
 
+  function startTimer() {
+    setStartTs(ts => ts ?? Date.now())
+  }
+
+  // 連續送出可能早於畫面更新，一律以最新狀態累加
+  function handleImeCommit(committed: string) {
+    startTimer()
+    setSession(s => submitText(s, committed))
+  }
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === ' ') {
       e.preventDefault()
@@ -107,7 +144,7 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
       e.preventDefault()
       const k = e.key.toLowerCase()
       if (isRadicalKey(k)) {
-        if (startTs === null) setStartTs(Date.now())
+        startTimer()
         setInput(v => v + k)
       }
     }
@@ -145,7 +182,7 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
         </div>
         <div className="grid grid-cols-3 gap-4 max-w-md mx-auto">
           <Stat value={cpm} label="CPM" highlight />
-          <Stat value={`${Math.round(accuracy * 100)}%`} label="正確率" />
+          <Stat value={formatAccuracy(accuracy)} label="正確率" />
           <Stat value={formatElapsed(durationMs)} label="用時" />
         </div>
         {session.errorChars.length > 0 && (
@@ -179,28 +216,32 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
   const liveCpm =
     elapsedMs > 0 ? ((session.typedCount / elapsedMs) * 60_000).toFixed(1) : '0.0'
   void tick
+  // 網站轉碼：打錯過的字數（同字只算一次）；自己的輸入法：打錯的總次數
+  const errorCount = mode === 'ime' ? session.totalErrors : session.errorChars.length
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-8 py-8 space-y-4">
-      {/* 隱形輸入框：吃所有鍵盤輸入 */}
-      <input
-        ref={inputRef}
-        type="text"
-        value={input}
-        onChange={() => {}}
-        onKeyDown={handleKeyDown}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        className="absolute opacity-0 w-1 h-1 pointer-events-none"
-        aria-label="字根輸入"
-      />
+      {/* 網站轉碼：隱形輸入框，吃所有鍵盤輸入 */}
+      {mode === 'code' && (
+        <input
+          ref={inputRef}
+          type="text"
+          value={input}
+          onChange={() => {}}
+          onKeyDown={handleKeyDown}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          className="absolute opacity-0 w-1 h-1 pointer-events-none"
+          aria-label="字根輸入"
+        />
+      )}
 
       {/* 文章字格 */}
       <div
         onClick={() => inputRef.current?.focus()}
         className="paper-card p-6 sm:p-8 select-none cursor-text"
       >
-        <div className="flex flex-wrap gap-x-1 gap-y-4">
+        <div className="relative flex flex-wrap gap-x-1 gap-y-4">
           {session.cells.map((cell, i) => (
             <CharCell
               key={i}
@@ -213,6 +254,16 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
               cellRef={i === session.idx ? currentCellRef : undefined}
             />
           ))}
+          {mode === 'ime' && (
+            <ImeInput
+              inputRef={inputRef}
+              left={imePos.left}
+              top={imePos.top}
+              onStart={startTimer}
+              onCommit={handleImeCommit}
+              onBackspace={() => setSession(stepBack)}
+            />
+          )}
         </div>
       </div>
 
@@ -225,13 +276,16 @@ export function ArticlePracticeRunner({ text, onFinish }: Props) {
         <span>
           每分鐘 <span className="text-foreground font-semibold">{liveCpm}</span> 字
         </span>
-        <span className={cn(session.errorChars.length > 0 && 'text-destructive')}>
-          錯誤 {session.errorChars.length} 字
+        <span className={cn(errorCount > 0 && 'text-destructive')}>
+          錯誤 {errorCount} 字
         </span>
       </div>
     </div>
   )
 }
+
+/** 編碼列高度（CharCell 的 h-4） */
+const CODE_ROW_HEIGHT = 16
 
 interface CharCellProps {
   index: number
@@ -253,6 +307,9 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
   } else if (cell.status === 'skipped') {
     codeText = codeToRadicalString(cell.code)
     codeCls = 'text-destructive font-semibold'
+  } else if (cell.status === 'wrong') {
+    codeText = cell.typed ?? ''
+    codeCls = 'text-destructive text-[13px]'
   } else if (isCurrent) {
     if (inputCode) {
       codeText = codeToRadicalString(inputCode)
@@ -264,11 +321,11 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
   }
 
   const charCls =
-    cell.status !== 'pending'
-      ? 'text-muted-foreground/50'
-      : isCurrent
-        ? 'text-foreground'
-        : cell.typable
+    cell.status === 'wrong'
+      ? 'text-destructive'
+      : cell.status !== 'pending'
+        ? 'text-muted-foreground/50'
+        : isCurrent || cell.typable
           ? 'text-foreground'
           : 'text-muted-foreground/70'
 
@@ -279,7 +336,8 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
       data-status={cell.status}
       {...(isCurrent ? { 'data-current': 'true' } : {})}
       className={cn(
-        'flex w-14 flex-col items-center rounded-md pt-1',
+        // 捲動時避開上方導覽列與底部統計列，並露出下一列
+        'flex w-14 scroll-mt-20 scroll-mb-32 flex-col items-center rounded-md pt-1',
         isCurrent && 'bg-vermilion/15 ring-1 ring-vermilion',
       )}
     >
@@ -303,7 +361,7 @@ function CharCell({ index, cell, isCurrent, inputCode, wrongCode, focused, cellR
 
 function Stat({ value, label, highlight = false }: { value: string | number; label: string; highlight?: boolean }) {
   return (
-    <div className="paper-card p-5">
+    <div className="paper-card px-2 py-5">
       <div className={`font-serif font-bold text-4xl leading-none ${highlight ? 'text-vermilion' : ''}`}>
         {value}
       </div>
